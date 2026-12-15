@@ -1,11 +1,13 @@
-# clickhouse-migrations
+# @nektarai/clickhouse-migrations
 
 > ClickHouse Migrations CLI and library
+
+Nektar AI's fork of [VVVi/clickhouse-migrations](https://github.com/VVVi/clickhouse-migrations), published as `@nektarai/clickhouse-migrations`. The CLI binary is still named `clickhouse-migrations`.
 
 ## Install
 
 ```sh
-npm install clickhouse-migrations
+npm install @nektarai/clickhouse-migrations
 ```
 
 ## Usage
@@ -158,7 +160,7 @@ _Please note:_ When substitution is enabled, the checksum is taken from the **ra
 Import `migration` and pass an options object. Named options let you set a timeout or an engine without filling in unused arguments.
 
 ```typescript
-import { migration, type MigrationOptions } from 'clickhouse-migrations';
+import { migration, type MigrationOptions } from '@nektarai/clickhouse-migrations';
 
 const options: MigrationOptions = {
   migrations_home: './migrations',
@@ -172,7 +174,7 @@ const options: MigrationOptions = {
 await migration(options);
 ```
 
-For CommonJS, use `const { migration } = require('clickhouse-migrations')` and call it from an async function.
+For CommonJS, use `const { migration } = require('@nektarai/clickhouse-migrations')` and call it from an async function.
 
 Possible function parameters:
 

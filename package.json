@@ -1,5 +1,5 @@
 {
-  "name": "clickhouse-migrations",
+  "name": "@nektarai/clickhouse-migrations",
   "version": "1.6.1",
   "description": "ClickHouse Migrations CLI and library.",
   "bin": {
@@ -12,8 +12,19 @@
   },
   "private": false,
   "license": "MIT",
-  "author": "VVVi",
-  "repository": "VVVi/clickhouse-migrations",
+  "author": "Nektar AI <developers@nektar.ai>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nektarai/clickhouse-migrations.git"
+  },
+  "homepage": "https://github.com/nektarai/clickhouse-migrations#readme",
+  "bugs": {
+    "url": "https://github.com/nektarai/clickhouse-migrations/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "rm -rf lib/*; tsc",
     "test": "jest --config jestconfig.json",
