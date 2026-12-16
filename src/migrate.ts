@@ -5,6 +5,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 
 import { parse_migration_sql, substitute_env } from './sql-parse';
+import { find_duplicate_versions, read_migration_dir, validate_migrations } from './validate';
 import { VERSION } from './version';
 
 const log = (type: 'info' | 'error' = 'info', message: string, error?: string) => {
@@ -152,12 +153,7 @@ const init_migration_table = async (client: ClickHouseClient, table_engine: stri
 };
 
 const get_migrations = (migrations_home: string): { version: number; file: string }[] => {
-  let files;
-  try {
-    files = fs.readdirSync(migrations_home);
-  } catch {
-    throw new Error(`no migration directory ${migrations_home}. Please create it.`);
-  }
+  const files = read_migration_dir(migrations_home);
 
   const migrations: MigrationBase[] = [];
   files.forEach((file: string) => {
@@ -182,6 +178,13 @@ const get_migrations = (migrations_home: string): { version: number; file: strin
 
   if (!migrations) {
     log('error', `no migrations in the ${migrations_home} migrations directory`);
+  }
+
+  const duplicate = find_duplicate_versions(migrations)[0];
+  if (duplicate) {
+    throw new Error(
+      `duplicate migration version ${duplicate.version}: ${duplicate.files.join(', ')}. Each migration needs a unique number.`,
+    );
   }
 
   // Order by version.
@@ -475,4 +478,5 @@ const migrate = () => {
   program.parse();
 };
 
-export { migrate, migration };
+export { migrate, migration, validate_migrations };
+export type { ValidateOptions, ValidateResult } from './validate';
