@@ -1,6 +1,6 @@
 {
   "name": "@nektarai/clickhouse-migrations",
-  "version": "1.6.1",
+  "version": "1.3.2",
   "description": "ClickHouse Migrations CLI and library.",
   "bin": {
     "clickhouse-migrations": "lib/cli.js",

@@ -1,5 +1,80 @@
 # Changelog
 
+## [1.3.2](https://github.com/nektarai/clickhouse-migrations/compare/v1.6.1...v1.3.2) (2026-12-16)
+
+
+### Features
+
+* [[#1](https://github.com/nektarai/clickhouse-migrations/issues/1)] improve comments ([0c24d4a](https://github.com/nektarai/clickhouse-migrations/commit/0c24d4afca157024ce0a24caacae62a5b069e229))
+* [[#13](https://github.com/nektarai/clickhouse-migrations/issues/13)] added --engine option and CH_MIGRATION_ENGINE env for providing ON CLUSTER and/or ENGINE clauses when initially db is created ([9ecdcc2](https://github.com/nektarai/clickhouse-migrations/commit/9ecdcc21793830bdedfd7e8a27103742d6c52aa3))
+* add --skip-db-creation option to allow migrations without CREATE DATABASE permissions ([e88eeb4](https://github.com/nektarai/clickhouse-migrations/commit/e88eeb4e3a0061eb594598a4a494d6d15d6e142e))
+* add ch-validate-migrations bin and reject duplicate migration versions ([3e7cef7](https://github.com/nektarai/clickhouse-migrations/commit/3e7cef72f9d2b2fa0dfa6cdd0f0e3d67b9b57de1))
+* add ch-validate-migrations bin and reject duplicate migration versions ([e8e2fe1](https://github.com/nektarai/clickhouse-migrations/commit/e8e2fe1b27aa2a590719ad9f7522bf42ea609334))
+* add ds_store to ignore ([752c1fa](https://github.com/nektarai/clickhouse-migrations/commit/752c1fa5efb6f39ed85a9aad95131ac1c871a03e))
+* add github workflow ([d033b42](https://github.com/nektarai/clickhouse-migrations/commit/d033b4208dba20dfd73fa492c304791fa19cbf68))
+* add migrations table engine configuration ([#29](https://github.com/nektarai/clickhouse-migrations/issues/29)) ([98515c6](https://github.com/nektarai/clickhouse-migrations/commit/98515c696e9116252a40358d19990aaa2a7ade6c))
+* add supporting query settings, add more tests ([56ab433](https://github.com/nektarai/clickhouse-migrations/commit/56ab4337830aa2922e72292dfbe22ecbdbe73292))
+* add tests workflow ([d288166](https://github.com/nektarai/clickhouse-migrations/commit/d288166dc59b1422a573a01d37c3159cd4641719))
+* add ts eslint parser ([7d8341b](https://github.com/nektarai/clickhouse-migrations/commit/7d8341bf7889740966cbfdec27aa9eda266882e2))
+* add typed params for migration, and keep compatibility ([#59](https://github.com/nektarai/clickhouse-migrations/issues/59)) ([414fde7](https://github.com/nektarai/clickhouse-migrations/commit/414fde7e1005778b5c0bb2e7670ad99f8460bdb5))
+* avoid imidiately close connection ([21cfcb0](https://github.com/nektarai/clickhouse-migrations/commit/21cfcb0b036d7dcf9e8c035f3330f38480211e7a))
+* correct connection parameters ([351becc](https://github.com/nektarai/clickhouse-migrations/commit/351becce38b051cf8f26fe09ff6de1bd4803a888))
+* correct options name, use env variables as default for options ([5eddb48](https://github.com/nektarai/clickhouse-migrations/commit/5eddb480b02f215020f4f6eeff3c2ed3fd7d6670))
+* early ignore non sql files in the migration folder ([5de5749](https://github.com/nektarai/clickhouse-migrations/commit/5de57493498a48fbb460d113e1d858806adc924c))
+* expand sql syntax support in migration files and fix parsing issues ([64fd53b](https://github.com/nektarai/clickhouse-migrations/commit/64fd53b41aae04efd33e13afdda110ac3d54396c))
+* export for in-ts use ([5a7394b](https://github.com/nektarai/clickhouse-migrations/commit/5a7394b45397188753587c4efacce5e02c238d6b))
+* export for in-ts use ([5e90852](https://github.com/nektarai/clickhouse-migrations/commit/5e90852159ad6120a8937fa2a0e9b928ba44fefe))
+* fix lint errors ([93afe86](https://github.com/nektarai/clickhouse-migrations/commit/93afe864fe1f7eb4ac97ba55da8c695b2d14b5b2))
+* fix linting error ([f1ba101](https://github.com/nektarai/clickhouse-migrations/commit/f1ba101285efebeb159cbcfe00e3cfc6f26241ec))
+* fix workflow and disable automatic publishing ([b84f4a3](https://github.com/nektarai/clickhouse-migrations/commit/b84f4a3e7067225e028dbf3e5a92fece04a4524b))
+* fix workflows ([d946de9](https://github.com/nektarai/clickhouse-migrations/commit/d946de983faffbb52cb4cdc1a1e5b7f764f616e9))
+* ignore child directories and non sql files ([e02d23d](https://github.com/nektarai/clickhouse-migrations/commit/e02d23dbc2c9032e0588b86c27afb3d2b652e7cf))
+* improve error message if migration directory not exist ([e2cffde](https://github.com/nektarai/clickhouse-migrations/commit/e2cffde98636e741976fe91307877e7c8f399593))
+* improve parsing comments in migrations ([421a8e9](https://github.com/nektarai/clickhouse-migrations/commit/421a8e9ae9b7ff202b3be71df8f5f00e1197ec2d))
+* improve readme ([3407b0c](https://github.com/nektarai/clickhouse-migrations/commit/3407b0cab635b50d6271866453a704a0658e03f5))
+* improve readme file ([57525e7](https://github.com/nektarai/clickhouse-migrations/commit/57525e749c298539135d0335c757eacf293ee077))
+* improve tests ([9703d6e](https://github.com/nektarai/clickhouse-migrations/commit/9703d6eec8d82d169e3512256e7dd92cef0407e2))
+* improve types usage ([a632b27](https://github.com/nektarai/clickhouse-migrations/commit/a632b2707947aab9bf283bfa3ec54cf76511b06a))
+* opt-in ${VAR} env substitution in migration SQL  ([7a633f4](https://github.com/nektarai/clickhouse-migrations/commit/7a633f4b3c635e88a05055a3177a1644837f4d0e))
+* provide correct type import for clickhouse client ([af4c5fd](https://github.com/nektarai/clickhouse-migrations/commit/af4c5fd8ebbea87ff415300e9363fc280e35afca))
+* remove unused ClickHouseClientConfigOptions type ([693fe18](https://github.com/nektarai/clickhouse-migrations/commit/693fe188fb0f45ef9616173e87e853bec2e9a660))
+* revert for creating db ([9e47dd8](https://github.com/nektarai/clickhouse-migrations/commit/9e47dd88f30ebcb570b4704b47c2b8d970722a3d))
+* support tls connection ([#25](https://github.com/nektarai/clickhouse-migrations/issues/25)) ([#26](https://github.com/nektarai/clickhouse-migrations/issues/26)) ([#14](https://github.com/nektarai/clickhouse-migrations/issues/14)) ([e3bf5b5](https://github.com/nektarai/clickhouse-migrations/commit/e3bf5b54eb51213cb0172cda4008cc266b9fbd09))
+* update clickhause client to 1.5.0 and related packages ([ed110bb](https://github.com/nektarai/clickhouse-migrations/commit/ed110bb9fb3442c9beaae4ff45a3b3c37ed06e6a))
+* update package versions ([#37](https://github.com/nektarai/clickhouse-migrations/issues/37)) ([a32b490](https://github.com/nektarai/clickhouse-migrations/commit/a32b49046728394fc79ad4cdd08245d2cecffb24))
+* update package versions, update eslinter conf ([9d9e5ff](https://github.com/nektarai/clickhouse-migrations/commit/9d9e5ffe0bcf88fd536a1547b6647c2483df67b2))
+* update packages ([d9fec9a](https://github.com/nektarai/clickhouse-migrations/commit/d9fec9a142502478ec676caea54dda85112e2444))
+* update packages to latest version ([4125b31](https://github.com/nektarai/clickhouse-migrations/commit/4125b3128d4fbd4ffe31c0170801b24ec2e0bc42))
+* update to eslint 9, update dependencies ([f91cf7d](https://github.com/nektarai/clickhouse-migrations/commit/f91cf7d83bbccde937de00206092e0474a885fac))
+* update version ([e6ad270](https://github.com/nektarai/clickhouse-migrations/commit/e6ad27048a5c9022d53565e9436bc4a3b8365c76))
+
+
+### Bug Fixes
+
+* bump package version to fix vulnerabilities ([12c6d6a](https://github.com/nektarai/clickhouse-migrations/commit/12c6d6a984defdd3a4864d0999748adf9cfa6be6))
+* bump package versions ([34ee054](https://github.com/nektarai/clickhouse-migrations/commit/34ee054f9639ab32214fa1dd295bd5bab38270b1))
+* bump packages for security fixes ([6c5aba2](https://github.com/nektarai/clickhouse-migrations/commit/6c5aba240628d6d1b83ed9de374a27d5970a5784))
+* set correct default db engine for opensource or cloud CH ([#30](https://github.com/nektarai/clickhouse-migrations/issues/30)) ([6b1f02a](https://github.com/nektarai/clickhouse-migrations/commit/6b1f02a717884ccf1a9734ee49377dae828f37f3))
+* set version by release please ([25c3924](https://github.com/nektarai/clickhouse-migrations/commit/25c392467004831f9913085ec358ce46f3a5fee2))
+* set version by release please ([25c3924](https://github.com/nektarai/clickhouse-migrations/commit/25c392467004831f9913085ec358ce46f3a5fee2))
+* set version by release please ([25c3924](https://github.com/nektarai/clickhouse-migrations/commit/25c392467004831f9913085ec358ce46f3a5fee2))
+* set version by release please ([25c3924](https://github.com/nektarai/clickhouse-migrations/commit/25c392467004831f9913085ec358ce46f3a5fee2))
+* update dependencies and resolve vulnerabilities ([f1569d9](https://github.com/nektarai/clickhouse-migrations/commit/f1569d91b79759ecf43dafc4bae32da86146b002))
+* update dependencies to resolve vulnerabilities ([a004d7d](https://github.com/nektarai/clickhouse-migrations/commit/a004d7d1a1d50465f895deb9b6d7731f75bde571))
+* use command() instead of exec() for DDL statements ([#41](https://github.com/nektarai/clickhouse-migrations/issues/41)) ([eaf7002](https://github.com/nektarai/clickhouse-migrations/commit/eaf70027415c6ff1ef0bfa3778e44e68ded8c658)), closes [#40](https://github.com/nektarai/clickhouse-migrations/issues/40)
+
+
+### Miscellaneous Chores
+
+* release 1.0.2 ([f761a87](https://github.com/nektarai/clickhouse-migrations/commit/f761a875da5a6a8038467a4322ba5d0f3df87e9d))
+* release 1.0.2 ([a194e0c](https://github.com/nektarai/clickhouse-migrations/commit/a194e0ccd316a0f4370995f9da19de02798c5777))
+* release 1.0.3 ([3f50c00](https://github.com/nektarai/clickhouse-migrations/commit/3f50c00910d6c76fe2db1e8f3d963ee3451f5864))
+* release 1.0.4 ([2b653e3](https://github.com/nektarai/clickhouse-migrations/commit/2b653e3cdcb0b5d7db0bcb47ab99dd6ae4dd389b))
+* release 1.0.5 ([cb60c99](https://github.com/nektarai/clickhouse-migrations/commit/cb60c990c555b4e6b1e5ef85b486c435335dcba8))
+* release 1.1.2 ([3f9fbe8](https://github.com/nektarai/clickhouse-migrations/commit/3f9fbe83f60ca723eb02a654a7d042bac0284be0))
+* release 1.3.1 ([afda0bb](https://github.com/nektarai/clickhouse-migrations/commit/afda0bb74a02c5d3ce66b6fb1473b99bf24392b4))
+* release 1.3.2 ([e190504](https://github.com/nektarai/clickhouse-migrations/commit/e1905046759cdfaee49195b9ee9c3fc023c04711))
+
 ## [1.6.1](https://github.com/VVVi/clickhouse-migrations/compare/v1.6.0...v1.6.1) (2026-12-07)
 
 
