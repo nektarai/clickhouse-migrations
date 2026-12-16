@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0](https://github.com/nektarai/clickhouse-migrations/compare/v1.6.1...v1.7.0) (2026-12-16)
+
+
+### Features
+
+* add ch-validate-migrations bin and reject duplicate migration versions ([3e7cef7](https://github.com/nektarai/clickhouse-migrations/commit/3e7cef72f9d2b2fa0dfa6cdd0f0e3d67b9b57de1))
+* add ch-validate-migrations bin and reject duplicate migration versions ([e8e2fe1](https://github.com/nektarai/clickhouse-migrations/commit/e8e2fe1b27aa2a590719ad9f7522bf42ea609334))
+
 ## [1.6.1](https://github.com/VVVi/clickhouse-migrations/compare/v1.6.0...v1.6.1) (2026-12-07)
 
 
