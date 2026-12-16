@@ -14,7 +14,7 @@ npm install @nektarai/clickhouse-migrations
 
 Create a directory, where migrations will be stored. It will be used as the value for the `--migrations-home` option (or for environment variable `CH_MIGRATIONS_HOME`).
 
-In the directory, create migration files, which should be named like this: `1_some_text.sql`, `2_other_text.sql`, `10_more_test.sql`. What's important here is that the migration version number should come first, followed by an underscore (`_`), and then any text can follow. The version number should increase for every next migration. Please note that once a migration file has been applied to the database, it cannot be modified or removed.
+In the directory, create migration files, which should be named like this: `1_some_text.sql`, `2_other_text.sql`, `10_more_test.sql`. What's important here is that the migration version number should come first, followed by an underscore (`_`), and then any text can follow. The version number should increase for every next migration, and no two files may share a number: `migrate` refuses to run if they do (`1_a.sql` and `01_b.sql` count as the same version). Please note that once a migration file has been applied to the database, it cannot be modified or removed.
 
 Migration files contain ClickHouse SQL statements separated by semicolons (`;`). Semicolons and comment markers inside single-quoted strings, quoted identifiers (`"..."`, `` `...` ``), and dollar-quoted strings (`$tag$...$tag$` or `$$...$$`) are preserved. Whitespace inside quoted text is also preserved. In SQL, comments (`--`, `//`, `# `, `#!`, and nested `/* ... */`) are removed, and whitespace outside quoted text is collapsed. Inline formatted data is preserved separately as described below.
 
@@ -154,6 +154,36 @@ LAYOUT(COMPLEX_KEY_HASHED());
 ```
 
 _Please note:_ When substitution is enabled, the checksum is taken from the **raw file**, before substitution. This keeps a migration stable across environments and keeps secrets out of `_migrations`. Two consequences follow: an already-applied migration is not re-run when a variable changes (ship a new migration instead), and the substituted SQL still reaches ClickHouse, so it may appear in `system.query_log` or server logs.
+
+## Validating migrations
+
+`ch-validate-migrations` checks a migrations directory without connecting to ClickHouse, so it fits in CI or a pre-commit hook. It fails (exit code 1) and lists every problem when:
+
+- a `.sql` file is not named `<number>_<text>.sql` with a positive number,
+- two files share a version number,
+- the numbers are not consecutive starting from 1 (pass `--allow-gaps` to skip this check).
+
+Any number width is accepted, so `1_init.sql` through `10000_big.sql` is fine, as is zero-padded `00001_init.sql`. Files that don't end in `.sql` are ignored.
+
+```
+$ ch-validate-migrations ./migrations
+ClickHouse migrations OK (12 files)
+
+$ ch-validate-migrations ./migrations
+ClickHouse migrations in ./migrations are invalid:
+  Duplicate number 7: 7_add_index.sql, 7_add_view.sql
+  Non-consecutive number: expected 9, found 10_late.sql
+```
+
+For example, in `package.json`:
+
+```json
+"scripts": {
+  "migrations:validate": "ch-validate-migrations ./migrations"
+}
+```
+
+The same check is available from code as `validate_migrations(dir, { allow_gaps })`, which returns `{ count, errors }`.
 
 ## Use as a library
 

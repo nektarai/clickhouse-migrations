@@ -279,3 +279,11 @@ it.each(['client construction', 'connection close'])('logs and exits on a positi
     '',
   );
 });
+
+it('rejects duplicate migration versions before connecting', async () => {
+  fs.writeFileSync(path.join(directory, '01_duplicate.sql'), 'SELECT 2;');
+  await expect(run('object')).rejects.toThrow(
+    'duplicate migration version 1: 01_duplicate.sql, 1_init.sql. Each migration needs a unique number.',
+  );
+  expect(mockCreateClient).not.toHaveBeenCalled();
+});
