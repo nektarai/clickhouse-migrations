@@ -7,6 +7,11 @@ on:
       - main
     paths-ignore:
       - '**/*.md'
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**/*.md'
 
   schedule:
     - cron: '0 9 * * *'
@@ -19,7 +24,7 @@ jobs:
       matrix:
         node: [20, 22, 24, 26]
     steps:
-      - uses: actions/checkout@main
+      - uses: actions/checkout@v5
 
       - name: Setup NodeJS ${{ matrix.node }}
         uses: actions/setup-node@v5
@@ -48,7 +53,7 @@ jobs:
         clickhouse: [head, latest]
 
     steps:
-      - uses: actions/checkout@main
+      - uses: actions/checkout@v5
 
       - name: Start ClickHouse (version - ${{ matrix.clickhouse }}) in Docker
         uses: isbang/compose-action@v2.3.0
