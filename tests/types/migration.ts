@@ -1,5 +1,5 @@
 // Compile against the package entry point, as a consuming application would.
-import { migration, type MigrationOptions } from '../..';
+import { migration, migration_status, type MigrationOptions, type MigrationStatus } from '../..';
 
 const options: MigrationOptions = {
   migrations_home: './migrations',
@@ -47,3 +47,13 @@ void migration({ ...options, host: 8123 });
 void migration('./migrations', options.host);
 // @ts-expect-error Named and positional forms cannot be mixed.
 void migration(options, options.host);
+
+const status: Promise<MigrationStatus> = migration_status(options);
+void status.then(({ migrations, removed }) => {
+  const state: 'applied' | 'pending' | 'changed' = migrations[0].state;
+  const name: string = removed[0];
+  void state;
+  void name;
+});
+// @ts-expect-error Status never creates anything, so it takes no engine options.
+void migration_status({ ...options, table_engine: 'MergeTree' });
