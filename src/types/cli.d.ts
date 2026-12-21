@@ -24,4 +24,6 @@ type CliParameters = {
   cert?: string;
   key?: string;
   skipDbCreation?: boolean;
+  lock?: boolean;
+  lockTtl?: string;
 };

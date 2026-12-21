@@ -23,6 +23,8 @@ let directory: string;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // The lock table's comment records the start time; pin it so both call forms compare equal.
+  jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-01-01T00:00:00.000Z');
   setupClient = makeClient();
   migrationClient = makeClient();
   mockCreateClient.mockImplementation(

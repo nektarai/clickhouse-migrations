@@ -22,6 +22,12 @@ const createClient1 = {
   ping: jest.fn(() => Promise.resolve()),
 };
 
+const lockCreate = {
+  query: expect.stringMatching(/^CREATE TABLE _migrations_lock \(holder String\) ENGINE = Memory COMMENT '\{"host":/),
+  clickhouse_settings: { wait_end_of_query: 1 },
+};
+const lockDrop = { query: 'DROP TABLE IF EXISTS _migrations_lock SYNC' };
+
 describe('Migration tests', () => {
   // beforeEach(() => {
   //   jest.clearAllMocks();
@@ -39,7 +45,7 @@ describe('Migration tests', () => {
 
     await migration('tests/migrations/one', 'http://sometesthost:8123', 'default', '', 'analytics');
 
-    expect(commandSpy).toHaveBeenCalledTimes(3);
+    expect(commandSpy).toHaveBeenCalledTimes(5);
     expect(querySpy).toHaveBeenCalledTimes(1);
     expect(insertSpy).toHaveBeenCalledTimes(1);
 
@@ -63,11 +69,13 @@ describe('Migration tests', () => {
         wait_end_of_query: 1,
       },
     });
-    expect(commandSpy).toHaveBeenNthCalledWith(3, {
+    expect(commandSpy).toHaveBeenNthCalledWith(3, lockCreate);
+    expect(commandSpy).toHaveBeenNthCalledWith(4, {
       clickhouse_settings: { allow_experimental_json_type: '1' },
       query:
         'CREATE TABLE IF NOT EXISTS `events` ( `event_id` UInt64, `event_data` JSON ) ENGINE=MergeTree() ORDER BY (`event_id`) SETTINGS index_granularity = 8192',
     });
+    expect(commandSpy).toHaveBeenNthCalledWith(5, lockDrop);
 
     expect(querySpy).toHaveBeenNthCalledWith(1, {
       format: 'JSONEachRow',
@@ -106,7 +114,7 @@ describe('Migration tests', () => {
       true,
     );
 
-    expect(commandSpy).toHaveBeenCalledTimes(2);
+    expect(commandSpy).toHaveBeenCalledTimes(4);
     expect(querySpy).toHaveBeenCalledTimes(2);
     expect(insertSpy).toHaveBeenCalledTimes(1);
 
@@ -132,11 +140,13 @@ describe('Migration tests', () => {
       },
     });
 
-    expect(commandSpy).toHaveBeenNthCalledWith(2, {
+    expect(commandSpy).toHaveBeenNthCalledWith(2, lockCreate);
+    expect(commandSpy).toHaveBeenNthCalledWith(3, {
       clickhouse_settings: { allow_experimental_json_type: '1' },
       query:
         'CREATE TABLE IF NOT EXISTS `events` ( `event_id` UInt64, `event_data` JSON ) ENGINE=MergeTree() ORDER BY (`event_id`) SETTINGS index_granularity = 8192',
     });
+    expect(commandSpy).toHaveBeenNthCalledWith(4, lockDrop);
   });
 
   it('Skip database creation but database does not exist', async () => {
@@ -212,7 +222,7 @@ describe('Env var substitution at migration level', () => {
     await migration('tests/migrations/env', 'http://sometesthost:8123', 'default', '', 'analytics');
 
     // client.command() receives the substituted SQL (placeholders -> env values).
-    expect(commandSpy).toHaveBeenNthCalledWith(3, {
+    expect(commandSpy).toHaveBeenNthCalledWith(4, {
       clickhouse_settings: {},
       query:
         "CREATE OR REPLACE DICTIONARY dict_offers ( `id` UUID, `name` String DEFAULT '' ) PRIMARY KEY id SOURCE(POSTGRESQL(HOST 'pg.internal' PORT 5432 DB 'analytics' TABLE 'offers')) LIFETIME(MIN 0 MAX 300) LAYOUT(COMPLEX_KEY_HASHED())",
@@ -241,7 +251,7 @@ describe('Env var substitution at migration level', () => {
     await migration('tests/migrations/env', 'http://sometesthost:8123', 'default', '', 'analytics');
 
     // The placeholders are left untouched - executed SQL matches the raw file.
-    expect(commandSpy).toHaveBeenNthCalledWith(3, {
+    expect(commandSpy).toHaveBeenNthCalledWith(4, {
       clickhouse_settings: {},
       query:
         "CREATE OR REPLACE DICTIONARY dict_offers ( `id` UUID, `name` String DEFAULT '' ) PRIMARY KEY id SOURCE(POSTGRESQL(HOST '${PG_HOST}' PORT ${PG_PORT} DB '${PG_DB}' TABLE 'offers')) LIFETIME(MIN 0 MAX 300) LAYOUT(COMPLEX_KEY_HASHED())",
@@ -272,12 +282,12 @@ describe('SQL parsing at migration level', () => {
     await migration(migrationsDir, 'http://sometesthost:8123', 'default', '', 'analytics');
 
     const settings = { max_threads: '1', log_comment: 'ticket; -- # 42' };
-    expect(createClient1.command).toHaveBeenCalledTimes(4);
-    expect(createClient1.command).toHaveBeenNthCalledWith(3, {
+    expect(createClient1.command).toHaveBeenCalledTimes(6);
+    expect(createClient1.command).toHaveBeenNthCalledWith(4, {
       query: "SELECT 'line1; -- comment\n  line2'",
       clickhouse_settings: settings,
     });
-    expect(createClient1.command).toHaveBeenNthCalledWith(4, {
+    expect(createClient1.command).toHaveBeenNthCalledWith(5, {
       query: 'SELECT 2',
       clickhouse_settings: settings,
     });
@@ -299,7 +309,7 @@ describe('SQL parsing at migration level', () => {
 
     await migration(migrationsDir, 'http://sometesthost:8123', 'default', '', 'analytics');
 
-    expect(createClient1.command.mock.calls.slice(2).map(([command]) => command)).toEqual([
+    expect(createClient1.command.mock.calls.slice(3, -1).map(([command]) => command)).toEqual([
       { query: 'SELECT 1', clickhouse_settings: { max_threads: '2', wait_end_of_query: '1' } },
       { query: 'SELECT 2', clickhouse_settings: { max_threads: '2', wait_end_of_query: '1' } },
       { query: 'SELECT 3', clickhouse_settings: {} },
@@ -315,8 +325,8 @@ describe('SQL parsing at migration level', () => {
 
     await migration(migrationsDir, 'http://sometesthost:8123', 'default', '', 'analytics');
 
-    expect(createClient1.command).toHaveBeenCalledTimes(3);
-    expect(createClient1.command).toHaveBeenNthCalledWith(3, {
+    expect(createClient1.command).toHaveBeenCalledTimes(5);
+    expect(createClient1.command).toHaveBeenNthCalledWith(4, {
       query: "SELECT 'first; -- # /* literal */\n  second'",
       clickhouse_settings: { log_comment: 'first; -- # /* literal */\n  second' },
     });
@@ -334,6 +344,7 @@ describe('SQL parsing at migration level', () => {
     createClient1.command
       .mockResolvedValueOnce({}) // Create the database.
       .mockResolvedValueOnce({}) // Create the migration table.
+      .mockResolvedValueOnce({}) // Take the lock.
       .mockResolvedValueOnce({}) // Execute SELECT 1.
       .mockRejectedValueOnce(new Error('query failed')); // Fail SELECT 2.
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => {
@@ -345,8 +356,10 @@ describe('SQL parsing at migration level', () => {
       await expect(migration(migrationsDir, 'http://sometesthost:8123', 'default', '', 'analytics')).rejects.toThrow(
         'process.exit',
       );
-      expect(createClient1.command).toHaveBeenCalledTimes(4);
-      expect(createClient1.command).toHaveBeenLastCalledWith({ query: 'SELECT 2', clickhouse_settings: {} });
+      // Database, table, lock, SELECT 1, failed SELECT 2, then the lock is released.
+      expect(createClient1.command).toHaveBeenCalledTimes(6);
+      expect(createClient1.command).toHaveBeenNthCalledWith(5, { query: 'SELECT 2', clickhouse_settings: {} });
+      expect(createClient1.command).toHaveBeenLastCalledWith(lockDrop);
       expect(createClient1.insert).not.toHaveBeenCalled();
       const message = errorSpy.mock.calls.map((args) => args.join(' ')).join('\n');
       expect(message).toContain('1_parse.sql');
@@ -384,8 +397,9 @@ describe('SQL parsing at migration level', () => {
       const message = errorSpy.mock.calls.map((args) => args.join(' ')).join('\n');
       expect(message).toContain('1_parse.sql');
       expect(message).toContain(error);
-      // Database/table initialization happens first, but no SQL from this file runs.
-      expect(createClient1.command).toHaveBeenCalledTimes(2);
+      // Database/table initialization and the lock happen first, but no SQL from this file runs.
+      expect(createClient1.command).toHaveBeenCalledTimes(4);
+      expect(createClient1.command).toHaveBeenLastCalledWith(lockDrop);
       expect(createClient1.insert).not.toHaveBeenCalled();
     } finally {
       exitSpy.mockRestore();

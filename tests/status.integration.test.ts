@@ -10,6 +10,7 @@ import { migration, migration_status } from '../src/migrate';
 type Row = { version: number; checksum: string; migration_name: string };
 
 let tableExists = true;
+let lockComment: string | undefined;
 let appliedRows: Row[] = [];
 
 type QueryParams = { query: string; query_params?: Record<string, unknown>; format?: string };
@@ -17,14 +18,18 @@ type QueryParams = { query: string; query_params?: Record<string, unknown>; form
 const client = {
   query: jest.fn<(params: QueryParams) => Promise<{ json: () => unknown[] }>>((params) => {
     if (params.query.includes('system.tables')) {
-      return Promise.resolve({ json: () => (tableExists ? [{ ok: 1 }] : []) });
+      const rows = [
+        ...(tableExists ? [{ name: '_migrations', comment: '' }] : []),
+        ...(lockComment === undefined ? [] : [{ name: '_migrations_lock', comment: lockComment }]),
+      ];
+      return Promise.resolve({ json: () => rows });
     }
     if (params.query.includes('system.databases')) {
       return Promise.resolve({ json: () => [{ ok: 1 }] });
     }
     return Promise.resolve({ json: () => appliedRows });
   }),
-  command: jest.fn(() => Promise.resolve({})),
+  command: jest.fn<(params: { query: string }) => Promise<object>>(() => Promise.resolve({})),
   insert: jest.fn(() => Promise.resolve({})),
   close: jest.fn(() => Promise.resolve()),
   ping: jest.fn(() => Promise.resolve()),
@@ -47,6 +52,7 @@ describe('migration_status', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     tableExists = true;
+    lockComment = undefined;
     appliedRows = [];
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clickhouse-status-'));
     fs.writeFileSync(path.join(dir, '1_init.sql'), 'CREATE TABLE a (x UInt8) ENGINE = Memory;');
@@ -102,6 +108,19 @@ describe('migration_status', () => {
     expect(client.command).not.toHaveBeenCalled();
   });
 
+  it('reports who holds the migration lock without touching it', async () => {
+    lockComment = JSON.stringify({ host: 'ci-runner', pid: 42, at: '2026-01-01T00:00:00.000Z' });
+
+    const status = await migration_status(options());
+
+    expect(status.lock).toEqual({ holder: 'host=ci-runner pid=42', since: '2026-01-01T00:00:00.000Z' });
+    expect(client.command).not.toHaveBeenCalled();
+  });
+
+  it('omits lock when no run holds it', async () => {
+    expect((await migration_status(options())).lock).toBeUndefined();
+  });
+
   it('rejects duplicate versions like migrate does', async () => {
     fs.writeFileSync(path.join(dir, '2_dupe.sql'), 'SELECT 1;');
 
@@ -148,7 +167,8 @@ describe('migrate refuses drift before applying anything', () => {
       }),
     ).rejects.toThrow("a migration file should't be changed after apply. Please, restore content of the 3_changed.sql");
     expect(client.insert).not.toHaveBeenCalled();
-    // CREATE DATABASE and CREATE TABLE _migrations only.
-    expect(client.command).toHaveBeenCalledTimes(2);
+    // CREATE DATABASE, CREATE TABLE _migrations, then take and release the lock.
+    expect(client.command).toHaveBeenCalledTimes(4);
+    expect(client.command).toHaveBeenLastCalledWith({ query: 'DROP TABLE IF EXISTS _migrations_lock SYNC' });
   });
 });
