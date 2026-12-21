@@ -76,10 +76,12 @@ jobs:
         run: |
           npm run build
 
-      - name: SQL compatibility tests
-        run: npm test -- --runInBand --testPathPatterns=sql.e2e.test.ts
+      - name: All tests (unit, integration, e2e)
+        run: npm test -- --runInBand
+        timeout-minutes: 10
         env:
           CH_MIGRATIONS_TEST_URL: http://localhost:8123
+          CI: true
 
       - name: Test - apply migrations ./tests/migrations/few
         run: |
@@ -101,9 +103,3 @@ jobs:
             echo "Got: $response"
             exit 1
           fi
-
-      - name: Run TLS CLI Integration Tests
-        run: npm test -- --testPathPatterns=tls.e2e.test.ts --verbose
-        timeout-minutes: 10
-        env:
-          CI: true

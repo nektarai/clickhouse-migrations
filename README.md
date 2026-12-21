@@ -27,6 +27,7 @@ For TLS/HTTPS connections, you can provide a custom CA certificate and optional 
 ```
   Usage
     $ clickhouse-migrations migrate <options>
+    $ clickhouse-migrations status <options>   (see "Checking status")
 
   Required options
       --host=<name>             Clickhouse hostname
@@ -184,6 +185,23 @@ For example, in `package.json`:
 ```
 
 The same check is available from code as `validate_migrations(dir, { allow_gaps })`, which returns `{ count, errors }`.
+
+## Checking status
+
+`clickhouse-migrations status` compares the migrations directory with the `_migrations` table and changes nothing: it never creates the database or the table. It takes the same connection options and `CH_MIGRATIONS_*` variables as `migrate`, without the engine and `--skip-db-creation` options.
+
+```
+$ clickhouse-migrations status --host=http://localhost:8123 --user=default --password= --db=analytics --migrations-home=./migrations
+applied  1_init.sql
+CHANGED  2_events.sql
+pending  3_index.sql
+REMOVED  4_old.sql
+1 applied, 1 pending, 1 changed, 1 removed
+```
+
+`CHANGED` is an applied file whose content no longer matches the checksum stored when it ran, and `REMOVED` is an applied migration whose file is gone. `migrate` refuses to run in either case, so `status` exits with code `1` for them. Pending migrations exit `0` unless you pass `--fail-on-pending`, which suits a deploy check that the database is fully migrated. If the database or `_migrations` table doesn't exist yet, every file is pending.
+
+From code, `migration_status(options)` takes the connection fields of `MigrationOptions` and returns `{ migrations: [{ version, file, state }], removed: [name] }`, where `state` is `'applied'`, `'pending'` or `'changed'`.
 
 ## Use as a library
 
