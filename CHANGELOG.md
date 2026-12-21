@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/nektarai/clickhouse-migrations/compare/v1.7.0...v1.8.0) (2026-12-21)
+
+
+### Features
+
+* add status command ([#7](https://github.com/nektarai/clickhouse-migrations/issues/7)) ([fce5fd9](https://github.com/nektarai/clickhouse-migrations/commit/fce5fd935c85410cd2c2eac968e80b015af4c68b))
+
 ## [1.7.0](https://github.com/nektarai/clickhouse-migrations/compare/v1.6.1...v1.7.0) (2026-12-16)
 
 
