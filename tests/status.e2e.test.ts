@@ -25,7 +25,7 @@ describeClickHouse('status command against ClickHouse', () => {
 
   afterEach(async () => {
     fs.rmSync(migrationsDir, { recursive: true, force: true });
-    await client.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
+    await client.command({ query: `DROP DATABASE IF EXISTS \`${database}\` SYNC` });
   });
 
   afterAll(async () => {
@@ -97,5 +97,14 @@ describeClickHouse('status command against ClickHouse', () => {
     expect(result.stdout).toBe(
       'CHANGED  1_init.sql\npending  3_new.sql\nREMOVED  2_more.sql\n0 applied, 1 pending, 1 changed, 1 removed\n',
     );
+  });
+
+  it('reads _migrations from a database whose name contains a dot', async () => {
+    database = `${database}.dotted`;
+    expect(await cli('migrate')).toMatchObject({ code: 0 });
+
+    const result = await cli('status', '--fail-on-pending');
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.stdout).toBe('applied  1_init.sql\napplied  2_more.sql\n2 applied, 0 pending\n');
   });
 });
