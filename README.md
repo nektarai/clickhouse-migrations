@@ -299,7 +299,7 @@ await migration(options);
 
 ## Migrating to 2.0
 
-- **Lock on by default.** `migrate` now fails when another run holds `_migrations_lock`. Grant the migration user `CREATE TABLE`, `ALTER TABLE` and `DROP TABLE` on the database, or pass `--no-lock` / `no_lock: true`. See [Concurrent runs](#concurrent-runs).
+- **Lock on by default.** `migrate` now fails when another run holds `_migrations_lock`. Grant the migration user `CREATE TABLE`, `ALTER TABLE ... MODIFY COMMENT` (for the lock refresh) and `DROP TABLE` on the database, or pass `--no-lock` / `no_lock: true`. Point `--host` at one node, not a load balancer. Library users who stop the process mid-run should call `release_migration_lock()` from their signal handler; the CLI does this itself. See [Concurrent runs](#concurrent-runs).
 
 ## SQL execution and settings
 
