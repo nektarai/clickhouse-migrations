@@ -1,5 +1,11 @@
 // Compile against the package entry point, as a consuming application would.
-import { migration, migration_status, type MigrationOptions, type MigrationStatus } from '../..';
+import {
+  migration,
+  migration_status,
+  release_migration_lock,
+  type MigrationOptions,
+  type MigrationStatus,
+} from '../..';
 
 const options: MigrationOptions = {
   migrations_home: './migrations',
@@ -66,3 +72,8 @@ void status.then(({ migrations, removed, lock }) => {
 void migration_status({ ...options, no_lock: true });
 // @ts-expect-error Status never creates anything, so it takes no engine options.
 void migration_status({ ...options, table_engine: 'MergeTree' });
+
+const released: Promise<void> = release_migration_lock();
+void released;
+// @ts-expect-error release_migration_lock takes no options; it releases this process's locks.
+void release_migration_lock(options);

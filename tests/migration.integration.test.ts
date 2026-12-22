@@ -6,6 +6,7 @@ import path from 'path';
 import { describe, it, expect, jest } from '@jest/globals';
 
 import { migration } from '../src/migrate';
+import { heldLockRows, isLockLookup } from './lock-mock';
 
 jest.mock('@clickhouse/client', () => ({ createClient: () => createClient1 }));
 
@@ -13,6 +14,9 @@ const createClient1 = {
   query: jest.fn((params: { query: string }) => {
     if (params && params.query && params.query.includes('system.databases')) {
       return Promise.resolve({ json: () => [{ ok: 1 }] });
+    }
+    if (isLockLookup(params?.query)) {
+      return Promise.resolve({ json: () => heldLockRows(createClient1.command.mock.calls) });
     }
     return Promise.resolve({ json: () => [] });
   }),
@@ -46,7 +50,8 @@ describe('Migration tests', () => {
     await migration('tests/migrations/one', 'http://sometesthost:8123', 'default', '', 'analytics');
 
     expect(commandSpy).toHaveBeenCalledTimes(5);
-    expect(querySpy).toHaveBeenCalledTimes(1);
+    // Read applied rows, then check the lock is still ours before dropping it.
+    expect(querySpy).toHaveBeenCalledTimes(2);
     expect(insertSpy).toHaveBeenCalledTimes(1);
 
     expect(commandSpy).toHaveBeenNthCalledWith(1, {
@@ -115,7 +120,7 @@ describe('Migration tests', () => {
     );
 
     expect(commandSpy).toHaveBeenCalledTimes(4);
-    expect(querySpy).toHaveBeenCalledTimes(2);
+    expect(querySpy).toHaveBeenCalledTimes(3);
     expect(insertSpy).toHaveBeenCalledTimes(1);
 
     // First query verifies the database exists when --skip-db-creation is set.

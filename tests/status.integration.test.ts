@@ -6,6 +6,7 @@ import path from 'path';
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 
 import { migration, migration_status } from '../src/migrate';
+import { heldLockRows, isLockLookup } from './lock-mock';
 
 type Row = { version: number; checksum: string; migration_name: string };
 
@@ -15,8 +16,13 @@ let appliedRows: Row[] = [];
 
 type QueryParams = { query: string; query_params?: Record<string, unknown>; format?: string };
 
+const command = jest.fn<(params: { query: string }) => Promise<object>>(() => Promise.resolve({}));
+
 const client = {
   query: jest.fn<(params: QueryParams) => Promise<{ json: () => unknown[] }>>((params) => {
+    if (isLockLookup(params.query)) {
+      return Promise.resolve({ json: () => heldLockRows(command.mock.calls) });
+    }
     if (params.query.includes('system.tables')) {
       const rows = [
         ...(tableExists ? [{ name: '_migrations', comment: '' }] : []),
@@ -29,7 +35,7 @@ const client = {
     }
     return Promise.resolve({ json: () => appliedRows });
   }),
-  command: jest.fn<(params: { query: string }) => Promise<object>>(() => Promise.resolve({})),
+  command,
   insert: jest.fn(() => Promise.resolve({})),
   close: jest.fn(() => Promise.resolve()),
   ping: jest.fn(() => Promise.resolve()),

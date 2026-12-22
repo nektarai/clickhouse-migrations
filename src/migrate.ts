@@ -187,13 +187,74 @@ const read_lock = async (client: ClickHouseClient): Promise<LockRow | undefined>
   }
 };
 
+type HeldLock = {
+  client: ClickHouseClient;
+  db_name: string;
+  id: string;
+  comment: string;
+  heartbeat?: ReturnType<typeof setInterval>;
+  beat?: Promise<void>;
+  released?: Promise<void>;
+};
+
+/** Locks taken by this process, so release_migration_lock() can drop them on shutdown. */
+const held_locks = new Set<HeldLock>();
+
+const lock_id = (comment: string | undefined): string | undefined => {
+  try {
+    return (JSON.parse(comment ?? '') as { id?: string }).id;
+  } catch {
+    return undefined;
+  }
+};
+
+const is_stale = (lock: LockRow, lock_ttl: number): boolean =>
+  // A zero mtime means the server doesn't track it; never treat that as stale.
+  Number(lock.mtime) > 0 && Number(lock.age) > lock_ttl;
+
+/** Drop the lock table only if it still holds our id. Returns whether it was ours. */
+const drop_if_owned = async (client: ClickHouseClient, id: string): Promise<boolean> => {
+  if (lock_id((await read_lock(client))?.comment) !== id) {
+    return false;
+  }
+  await client.command({ query: `DROP TABLE IF EXISTS ${LOCK_TABLE} SYNC` });
+  return true;
+};
+
+/**
+ * Refresh the lock's metadata_modification_time so a run that outlasts
+ * lock_ttl isn't mistaken for a crashed one. Stops if another run took over.
+ */
+const start_heartbeat = (lock: HeldLock, lock_ttl: number): void => {
+  const beat = async () => {
+    try {
+      if (lock_id((await read_lock(lock.client))?.comment) !== lock.id) {
+        log('warn', `lost the migration lock: another run took it over.`);
+        clearInterval(lock.heartbeat);
+        return;
+      }
+      await lock.client.command({ query: `ALTER TABLE ${LOCK_TABLE} MODIFY COMMENT ${sql_string(lock.comment)}` });
+    } catch (e: unknown) {
+      log('warn', `can't refresh the migration lock (${e instanceof Error ? e.message : String(e)}).`);
+    }
+  };
+  lock.heartbeat = setInterval(
+    () => {
+      lock.beat ??= beat().finally(() => (lock.beat = undefined));
+    },
+    Math.max(1000, Math.floor((lock_ttl * 1000) / 3)),
+  );
+  lock.heartbeat.unref();
+};
+
 /**
  * Take the migration lock by creating the lock table. CREATE TABLE without
  * IF NOT EXISTS succeeds for exactly one caller. The Memory engine avoids
  * clashing with a replicated table_engine's ZooKeeper path.
  */
-const acquire_lock = async (client: ClickHouseClient, db_name: string, lock_ttl: number): Promise<void> => {
-  const comment = JSON.stringify({ host: os.hostname(), pid: process.pid, at: new Date().toISOString() });
+const acquire_lock = async (client: ClickHouseClient, db_name: string, lock_ttl: number): Promise<HeldLock> => {
+  const id = crypto.randomUUID();
+  const comment = JSON.stringify({ host: os.hostname(), pid: process.pid, at: new Date().toISOString(), id });
   const create = () =>
     client.command({
       query: `CREATE TABLE ${LOCK_TABLE} (holder String) ENGINE = Memory COMMENT ${sql_string(comment)}`,
@@ -203,9 +264,15 @@ const acquire_lock = async (client: ClickHouseClient, db_name: string, lock_ttl:
   for (let attempt = 0; ; attempt++) {
     try {
       await create();
-      return;
+      const lock: HeldLock = { client, db_name, id, comment };
+      held_locks.add(lock);
+      start_heartbeat(lock, lock_ttl);
+      return lock;
     } catch (e: unknown) {
       if (!is_table_exists_error(e)) {
+        // The server may have created the table before the request failed
+        // (a timeout or reset connection). Don't leave our own lock behind.
+        await drop_if_owned(client, id).catch(() => false);
         throw new Error(`can't create the ${LOCK_TABLE} table.`, { cause: e });
       }
     }
@@ -219,14 +286,17 @@ const acquire_lock = async (client: ClickHouseClient, db_name: string, lock_ttl:
     }
 
     const { holder, since } = describe_holder(lock.comment);
-    // A zero mtime means the server doesn't track it; never treat that as stale.
-    const stale = Number(lock.mtime) > 0 && Number(lock.age) > lock_ttl;
-    if (stale && retry) {
-      log('warn', `taking over a stale migration lock (${holder} since ${since}).`);
-      try {
-        await client.command({ query: `DROP TABLE IF EXISTS ${LOCK_TABLE} SYNC` });
-      } catch (e: unknown) {
-        throw new Error(`can't drop the stale ${LOCK_TABLE} table.`, { cause: e });
+    if (retry && is_stale(lock, lock_ttl)) {
+      // Re-check right before dropping: the holder may have refreshed it, or
+      // another run may have taken it over since the first lookup.
+      const current = await read_lock(client);
+      if (current && current.comment === lock.comment && is_stale(current, lock_ttl)) {
+        log('warn', `taking over a stale migration lock (${holder} since ${since}).`);
+        try {
+          await client.command({ query: `DROP TABLE IF EXISTS ${LOCK_TABLE} SYNC` });
+        } catch (e: unknown) {
+          throw new Error(`can't drop the stale ${LOCK_TABLE} table.`, { cause: e });
+        }
       }
       continue;
     }
@@ -237,13 +307,32 @@ const acquire_lock = async (client: ClickHouseClient, db_name: string, lock_ttl:
   }
 };
 
-const release_lock = async (client: ClickHouseClient, db_name: string): Promise<void> => {
-  try {
-    await client.command({ query: `DROP TABLE IF EXISTS ${LOCK_TABLE} SYNC` });
-  } catch (e: unknown) {
-    const detail = e instanceof Error ? e.message : String(e);
-    log('warn', `can't release the migration lock (${detail}). Run: DROP TABLE \`${db_name}\`.${LOCK_TABLE}`);
-  }
+/** Stop the heartbeat and drop the lock if this run still owns it. Never throws. */
+const release_lock = (lock: HeldLock): Promise<void> => {
+  lock.released ??= (async () => {
+    clearInterval(lock.heartbeat);
+    await lock.beat;
+    try {
+      if (!(await drop_if_owned(lock.client, lock.id))) {
+        log('warn', `the migration lock was taken over by another run; leaving it in place.`);
+      }
+    } catch (e: unknown) {
+      const detail = e instanceof Error ? e.message : String(e);
+      log('warn', `can't release the migration lock (${detail}). Run: DROP TABLE \`${lock.db_name}\`.${LOCK_TABLE}`);
+    } finally {
+      held_locks.delete(lock);
+    }
+  })();
+  return lock.released;
+};
+
+/**
+ * Release every migration lock this process holds, for example from a
+ * SIGTERM handler before exiting. Locks held by other processes are left alone.
+ * Resolves when done; never rejects.
+ */
+const release_migration_lock = async (): Promise<void> => {
+  await Promise.all([...held_locks].map(release_lock));
 };
 
 const get_migrations = (migrations_home: string): { version: number; file: string }[] => {
@@ -465,11 +554,11 @@ const run_migration = async ({
     if (no_lock) {
       await apply_migrations(client, migrations, migrations_home);
     } else {
-      await acquire_lock(client, db_name, lock_ttl);
+      const lock = await acquire_lock(client, db_name, lock_ttl);
       try {
         await apply_migrations(client, migrations, migrations_home);
       } finally {
-        await release_lock(client, db_name);
+        await release_lock(lock);
       }
     }
   } catch (error: unknown) {
@@ -692,6 +781,18 @@ const migrate = () => {
       process.env.CH_MIGRATIONS_LOCK_TTL,
     )
     .action(async (options: CliParameters) => {
+      // Drop the lock on Ctrl-C or a CI/Kubernetes SIGTERM instead of leaving
+      // it for lock_ttl. A second signal falls through to the default handler.
+      const on_signal = (signal: NodeJS.Signals) => {
+        log('warn', `received ${signal}; releasing the migration lock.`);
+        const timeout = new Promise((resolve) => setTimeout(resolve, 5000).unref());
+        void Promise.race([release_migration_lock(), timeout]).finally(() =>
+          process.exit(signal === 'SIGINT' ? 130 : 143),
+        );
+      };
+      process.once('SIGINT', on_signal);
+      process.once('SIGTERM', on_signal);
+
       try {
         const lock_ttl = options.lockTtl === undefined ? undefined : Number(options.lockTtl);
         if (options.lockTtl !== undefined && !/^\d+$/.test(options.lockTtl.trim())) {
@@ -740,5 +841,5 @@ const migrate = () => {
   program.parse();
 };
 
-export { migrate, migration, migration_status, validate_migrations };
+export { migrate, migration, migration_status, release_migration_lock, validate_migrations };
 export type { ValidateOptions, ValidateResult } from './validate';

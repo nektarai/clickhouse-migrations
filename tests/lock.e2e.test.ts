@@ -1,6 +1,6 @@
 import { createClient } from '@clickhouse/client';
 import crypto from 'crypto';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -33,22 +33,24 @@ describeClickHouse('migration lock against ClickHouse', () => {
     await client.close();
   });
 
+  const cliArgs = (command: 'migrate' | 'status', ...extra: string[]) => [
+    path.join(__dirname, '..', 'lib', 'cli.js'),
+    command,
+    '--host',
+    url!,
+    '--user',
+    'default',
+    '--password',
+    '',
+    '--db',
+    database,
+    '--migrations-home',
+    migrationsDir,
+    ...extra,
+  ];
+
   const cli = async (command: 'migrate' | 'status', ...extra: string[]) => {
-    const args = [
-      path.join(__dirname, '..', 'lib', 'cli.js'),
-      command,
-      '--host',
-      url!,
-      '--user',
-      'default',
-      '--password',
-      '',
-      '--db',
-      database,
-      '--migrations-home',
-      migrationsDir,
-      ...extra,
-    ];
+    const args = cliArgs(command, ...extra);
     try {
       const { stdout, stderr } = await execFileAsync(process.execPath, args);
       return { code: 0, stdout, stderr };
@@ -143,6 +145,41 @@ describeClickHouse('migration lock against ClickHouse', () => {
     const result = await cli('migrate', '--lock-ttl', 'soon');
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('--lock-ttl must be a non-negative integer');
+  });
+
+  const waitFor = async (condition: () => Promise<boolean>, timeoutMs = 10000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (!(await condition())) {
+      if (Date.now() > deadline) throw new Error('timed out waiting for condition');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+
+  it('releases the lock when the CLI receives SIGTERM', async () => {
+    fs.writeFileSync(path.join(migrationsDir, '2_slow.sql'), 'SELECT sleep(3);');
+    const child = spawn(process.execPath, cliArgs('migrate'), { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
+
+    await waitFor(lockExists);
+    child.kill('SIGTERM');
+
+    expect(await exited).toBe(143);
+    expect(stderr).toContain('received SIGTERM; releasing the migration lock.');
+    expect(await lockExists()).toBe(false);
+  });
+
+  it('keeps a long migration locked past --lock-ttl', async () => {
+    // lock_ttl 3 refreshes the lock every second, so it never looks 3s old.
+    fs.writeFileSync(path.join(migrationsDir, '2_slow.sql'), 'SELECT sleep(3);');
+    const first = migration({ ...options(), lock_ttl: 3 });
+    await waitFor(lockExists);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+
+    await expect(migration({ ...options(), lock_ttl: 2 })).rejects.toThrow('another migration is running');
+    await first;
+    expect(await appliedVersions()).toEqual([1, 2]);
   });
 
   it('lets exactly one of two concurrent runs apply migrations', async () => {

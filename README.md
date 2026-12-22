@@ -220,10 +220,12 @@ From code, `migration_status(options)` takes the connection fields of `Migration
 Error: another migration is running (host=ci-runner-1 pid=4182 since 2026-01-01T10:00:00.000Z). If it crashed, run: DROP TABLE `analytics`._migrations_lock
 ```
 
-The lock is dropped when the run ends, whether it succeeded or failed. If a process is killed and leaves the lock behind, the next run takes it over once it is older than `--lock-ttl` seconds (default `3600`, env `CH_MIGRATIONS_LOCK_TTL`). To clear it sooner, run the `DROP TABLE` from the error.
+The lock is dropped when the run ends, whether it succeeded or failed, and the CLI also drops it on `SIGINT` or `SIGTERM` (exit codes `130` and `143`). While a run is going, it refreshes the lock every `lock_ttl / 3` seconds, so a long migration isn't mistaken for a crashed one. A run only drops a lock it still owns.
 
-- The user needs `CREATE TABLE` and `DROP TABLE` on the migrations database.
-- The lock is atomic on a single server. Runs pointed at different replicas of a cluster are not serialized.
+If a process is killed with `SIGKILL` and leaves the lock behind, the next run takes it over once it is older than `--lock-ttl` seconds (default `3600`, env `CH_MIGRATIONS_LOCK_TTL`). To clear it sooner, run the `DROP TABLE` from the error.
+
+- The user needs `CREATE TABLE`, `ALTER TABLE ... MODIFY COMMENT` and `DROP TABLE` on the migrations database.
+- The lock is atomic on a single server. Point `--host` at one node or at a `Replicated` database. Behind a load balancer over independent nodes, the lock's create and drop can reach different servers, and runs pointed at different replicas are not serialized.
 - Two runs that find the same stale lock at the same moment can both take it over. This needs a lock older than the TTL and a near-simultaneous start.
 - `--no-lock` (env `CH_MIGRATIONS_NO_LOCK=true`, library `no_lock: true`) skips the lock and restores the 1.x behavior.
 
@@ -280,11 +282,24 @@ try {
 }
 ```
 
+The library installs no signal handlers. If your process can be stopped mid-migration, call `release_migration_lock()` from your own handler. It drops only locks this process holds and never rejects:
+
+```typescript
+import { migration, release_migration_lock } from '@nektarai/clickhouse-migrations';
+
+process.once('SIGTERM', async () => {
+  await release_migration_lock();
+  process.exit(143);
+});
+
+await migration(options);
+```
+
 **Note:** The previously undocumented positional form of `migration()` is deprecated and will be removed in a future major release. If you use it, switch to the options object shown above.
 
 ## Migrating to 2.0
 
-- **Lock on by default.** `migrate` now fails when another run holds `_migrations_lock`. Grant the migration user `CREATE TABLE` and `DROP TABLE` on the database, or pass `--no-lock` / `no_lock: true`. See [Concurrent runs](#concurrent-runs).
+- **Lock on by default.** `migrate` now fails when another run holds `_migrations_lock`. Grant the migration user `CREATE TABLE`, `ALTER TABLE` and `DROP TABLE` on the database, or pass `--no-lock` / `no_lock: true`. See [Concurrent runs](#concurrent-runs).
 
 ## SQL execution and settings
 

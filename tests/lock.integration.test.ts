@@ -4,7 +4,7 @@ import path from 'path';
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 
-import { migration } from '../src/migrate';
+import { migration, release_migration_lock } from '../src/migrate';
 
 type Command = { query: string };
 type LockRow = { comment: string; mtime: number; age: string };
@@ -15,6 +15,12 @@ const lock = {
   // Simulate the holder releasing the lock between our CREATE and the lookup.
   vanishOnLookup: false,
   dropFails: false,
+  // Simulate a CREATE that the server applies but whose response is lost.
+  createLostResponse: false,
+  // Rows returned by the next lock lookups, before falling back to the current row.
+  nextLookups: [] as (LockRow | undefined)[],
+  // Runs when the migration executes `SELECT slow`, i.e. while the lock is held.
+  duringMigration: undefined as (() => Promise<void> | void) | undefined,
 };
 
 const isLockCreate = (query: string) => query.startsWith('CREATE TABLE _migrations_lock');
@@ -26,6 +32,10 @@ const client = {
       return Promise.resolve({ json: () => [{ ok: 1 }] });
     }
     if (query.includes("name = '_migrations_lock'")) {
+      if (lock.nextLookups.length > 0) {
+        const row = lock.nextLookups.shift();
+        return Promise.resolve({ json: () => (row ? [row] : []) });
+      }
       if (lock.vanishOnLookup) {
         lock.vanishOnLookup = false;
         lock.held = false;
@@ -35,21 +45,26 @@ const client = {
     }
     return Promise.resolve({ json: () => [] });
   }),
-  command: jest.fn<(params: Command) => Promise<object>>(({ query }) => {
+  command: jest.fn<(params: Command) => Promise<object>>(async ({ query }) => {
     if (isLockCreate(query)) {
       if (lock.held) {
-        return Promise.reject(Object.assign(new Error('Table already exists'), { code: '57' }));
+        throw Object.assign(new Error('Table already exists'), { code: '57' });
       }
       lock.held = true;
+      lock.row = { comment: query.slice(query.indexOf("COMMENT '") + 9, -1), mtime: 1_700_000_000, age: '0' };
+      if (lock.createLostResponse) throw new Error('socket hang up');
+    }
+    if (query === 'SELECT slow') {
+      await lock.duringMigration?.();
     }
     if (isLockDrop(query)) {
-      if (lock.dropFails) return Promise.reject(new Error('drop denied'));
+      if (lock.dropFails) throw new Error('drop denied');
       lock.held = false;
     }
     if (query === 'SELECT broken') {
-      return Promise.reject(new Error('syntax error'));
+      throw new Error('syntax error');
     }
-    return Promise.resolve({});
+    return {};
   }),
   insert: jest.fn(() => Promise.resolve({})),
   close: jest.fn(() => Promise.resolve()),
@@ -75,7 +90,15 @@ describe('migration lock', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    Object.assign(lock, { held: false, row: undefined, vanishOnLookup: false, dropFails: false });
+    Object.assign(lock, {
+      held: false,
+      row: undefined,
+      vanishOnLookup: false,
+      dropFails: false,
+      createLostResponse: false,
+      nextLookups: [],
+      duringMigration: undefined,
+    });
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clickhouse-lock-'));
     fs.writeFileSync(path.join(dir, '1_a.sql'), 'SELECT 1;');
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -103,7 +126,7 @@ describe('migration lock', () => {
 
     const create = queries().find(isLockCreate) ?? '';
     const comment = JSON.parse(create.slice(create.indexOf("COMMENT '") + 9, -1));
-    expect(comment).toEqual({ host: os.hostname(), pid: process.pid, at: expect.any(String) });
+    expect(comment).toEqual({ host: os.hostname(), pid: process.pid, at: expect.any(String), id: expect.any(String) });
   });
 
   it('releases the lock when a migration fails', async () => {
@@ -200,6 +223,79 @@ describe('migration lock', () => {
     } finally {
       if (original) client.command.mockImplementation(original);
     }
+  });
+
+  it('refreshes the lock while a long migration runs', async () => {
+    fs.writeFileSync(path.join(dir, '2_slow.sql'), 'SELECT slow;');
+    lock.duringMigration = () => new Promise((resolve) => setTimeout(resolve, 1300));
+
+    // lock_ttl 3 refreshes every second.
+    await migration(options({ lock_ttl: 3 }));
+
+    const create = queries().find(isLockCreate) ?? '';
+    const refresh = queries().filter((q) => q.startsWith('ALTER TABLE _migrations_lock MODIFY COMMENT'));
+    expect(refresh.length).toBeGreaterThanOrEqual(1);
+    expect(refresh[0].slice(refresh[0].indexOf("COMMENT '"))).toBe(create.slice(create.indexOf("COMMENT '")));
+    expect(lock.held).toBe(false);
+  });
+
+  it('leaves a lock in place that another run took over', async () => {
+    fs.writeFileSync(path.join(dir, '2_slow.sql'), 'SELECT slow;');
+    lock.duringMigration = () => {
+      lock.row = { comment: holder, mtime: 1_700_000_000, age: '0' };
+    };
+
+    await migration(options());
+
+    expect(queries().some(isLockDrop)).toBe(false);
+    expect(lock.held).toBe(true);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.stringContaining('taken over by another run'),
+      expect.anything(),
+    );
+  });
+
+  it('drops its own lock when CREATE succeeded but the response was lost', async () => {
+    lock.createLostResponse = true;
+
+    await expect(migration(options())).rejects.toThrow("can't create the _migrations_lock table.");
+    expect(queries().some(isLockDrop)).toBe(true);
+    expect(lock.held).toBe(false);
+    expect(migrationQueries()).toEqual([]);
+  });
+
+  it('does not drop a stale lock that changed before the takeover', async () => {
+    lock.held = true;
+    lock.row = { comment: holder, mtime: 1_700_000_000, age: '30' };
+    // The first lookup sees a stale lock; the re-check sees it refreshed.
+    lock.nextLookups = [{ comment: holder, mtime: 1_700_000_000, age: '120' }];
+
+    await expect(migration(options({ lock_ttl: 60 }))).rejects.toThrow('another migration is running');
+    expect(queries().some(isLockDrop)).toBe(false);
+    expect(migrationQueries()).toEqual([]);
+  });
+
+  it('release_migration_lock() drops the lock held by a running migration', async () => {
+    fs.writeFileSync(path.join(dir, '2_slow.sql'), 'SELECT slow;');
+    let heldDuringRun = true;
+    lock.duringMigration = async () => {
+      await release_migration_lock();
+      heldDuringRun = lock.held;
+    };
+
+    await migration(options());
+
+    expect(heldDuringRun).toBe(false);
+    // The run's own release is a no-op afterwards.
+    expect(queries().filter(isLockDrop)).toHaveLength(1);
+  });
+
+  it('release_migration_lock() resolves when nothing is held', async () => {
+    await expect(release_migration_lock()).resolves.toBeUndefined();
+    expect(client.command).not.toHaveBeenCalled();
   });
 
   it.each([-1, 1.5, Number.NaN])('rejects lock_ttl %p', async (lock_ttl) => {
