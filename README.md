@@ -48,6 +48,9 @@ For TLS/HTTPS connections, you can provide a custom CA certificate and optional 
       --cert=<path>             Client certificate file path
       --key=<path>              Client key file path
       --skip-db-creation        Skip database creation
+      --no-lock                 Allow concurrent runs (see "Concurrent runs")
+      --lock-ttl=<seconds>      Take over a lock older than this
+                                  (default: 3600)
 
   Environment variables
       Instead of options can be used environment variables.
@@ -68,6 +71,10 @@ For TLS/HTTPS connections, you can provide a custom CA certificate and optional 
                                 (optional) Skip database creation,
                                   set to 'true' to enable
                                   (--skip-db-creation)
+      CH_MIGRATIONS_NO_LOCK     (optional) Allow concurrent runs,
+                                  set to 'true' to enable (--no-lock)
+      CH_MIGRATIONS_LOCK_TTL    (optional) Stale lock age in seconds
+                                  (--lock-ttl)
       CH_MIGRATIONS_SUBSTITUTE_ENV
                                 (optional) Substitute ${VAR} in migration
                                   files from the environment at apply time,
@@ -201,7 +208,26 @@ REMOVED  4_old.sql
 
 `CHANGED` is an applied file whose content no longer matches the checksum stored when it ran, and `REMOVED` is an applied migration whose file is gone. `migrate` refuses to run in either case, so `status` exits with code `1` for them. Pending migrations exit `0` unless you pass `--fail-on-pending`, which suits a deploy check that the database is fully migrated. If the database or `_migrations` table doesn't exist yet, every file is pending.
 
-From code, `migration_status(options)` takes the connection fields of `MigrationOptions` and returns `{ migrations: [{ version, file, state }], removed: [name] }`, where `state` is `'applied'`, `'pending'` or `'changed'`.
+If a `migrate` run holds the lock, `status` prints `LOCKED by host=… pid=… since …` first. It never takes the lock itself.
+
+From code, `migration_status(options)` takes the connection fields of `MigrationOptions` and returns `{ migrations: [{ version, file, state }], removed: [name], lock?: { holder, since } }`, where `state` is `'applied'`, `'pending'` or `'changed'`.
+
+## Concurrent runs
+
+`migrate` takes a lock so two runs against the same database can't apply migrations at the same time. After creating `_migrations`, it runs `CREATE TABLE _migrations_lock` (a `Memory` table). ClickHouse lets only one caller create a table, so a second run fails immediately and applies nothing:
+
+```
+Error: another migration is running (host=ci-runner-1 pid=4182 since 2026-01-01T10:00:00.000Z). If it crashed, run: DROP TABLE `analytics`._migrations_lock
+```
+
+The lock is dropped when the run ends, whether it succeeded or failed, and the CLI also drops it on `SIGINT` or `SIGTERM` (exit codes `130` and `143`). While a run is going, it refreshes the lock every `lock_ttl / 3` seconds, so a long migration isn't mistaken for a crashed one. A run only drops a lock it still owns.
+
+If a process is killed with `SIGKILL` and leaves the lock behind, the next run takes it over once it is older than `--lock-ttl` seconds (default `3600`, env `CH_MIGRATIONS_LOCK_TTL`). To clear it sooner, run the `DROP TABLE` from the error.
+
+- The user needs `CREATE TABLE`, `ALTER TABLE ... MODIFY COMMENT` and `DROP TABLE` on the migrations database.
+- The lock is atomic on a single server. Point `--host` at one node or at a `Replicated` database. Behind a load balancer over independent nodes, the lock's create and drop can reach different servers, and runs pointed at different replicas are not serialized.
+- Two runs that find the same stale lock at the same moment can both take it over. This needs a lock older than the TTL and a near-simultaneous start.
+- `--no-lock` (env `CH_MIGRATIONS_NO_LOCK=true`, library `no_lock: true`) skips the lock and restores the 1.x behavior.
 
 ## Use as a library
 
@@ -240,6 +266,8 @@ Possible function parameters:
 | `cert` | `string` | No | Path to a client certificate. Use with `ca_cert` and `key`. |
 | `key` | `string` | No | Path to the client private key. Use with `ca_cert` and `cert`. |
 | `skip_db_creation` | `boolean` | No | Defaults to `false`. When `true`, checks that the database exists without trying to create it. |
+| `no_lock` | `boolean` | No | Defaults to `false`. When `true`, skips the [lock](#concurrent-runs) against concurrent runs. |
+| `lock_ttl` | `number` | No | Seconds after which a leftover lock is taken over. Defaults to `3600`. |
 
 Connection options come from the object. The CLI's `CH_MIGRATIONS_*` connection variables are not read by `migration()`. [Environment variable substitution](#environment-variable-substitution-optional) in SQL files uses `CH_MIGRATIONS_SUBSTITUTE_ENV` for both the library and the CLI.
 
@@ -254,7 +282,24 @@ try {
 }
 ```
 
+The library installs no signal handlers. If your process can be stopped mid-migration, call `release_migration_lock()` from your own handler. It drops only locks this process holds and never rejects:
+
+```typescript
+import { migration, release_migration_lock } from '@nektarai/clickhouse-migrations';
+
+process.once('SIGTERM', async () => {
+  await release_migration_lock();
+  process.exit(143);
+});
+
+await migration(options);
+```
+
 **Note:** The previously undocumented positional form of `migration()` is deprecated and will be removed in a future major release. If you use it, switch to the options object shown above.
+
+## Migrating to 2.0
+
+- **Lock on by default.** `migrate` now fails when another run holds `_migrations_lock`. Grant the migration user `CREATE TABLE`, `ALTER TABLE ... MODIFY COMMENT` (for the lock refresh) and `DROP TABLE` on the database, or pass `--no-lock` / `no_lock: true`. Point `--host` at one node, not a load balancer. Library users who stop the process mid-run should call `release_migration_lock()` from their signal handler; the CLI does this itself. See [Concurrent runs](#concurrent-runs).
 
 ## SQL execution and settings
 
